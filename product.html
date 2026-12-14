@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Product Details — FreshCart</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-container">
+      <a href="index.html" class="brand">
+        <span class="brand-icon">🥬</span>
+        <span>FreshCart</span>
+      </a>
+      <div class="delivery-pill">⚡ Delivery in 15 mins</div>
+      <div class="nav-actions">
+        <a href="index.html" class="nav-btn">← Store</a>
+        <a href="orders.html" class="nav-btn">📦 Orders <span class="badge" data-orders-badge>0</span></a>
+        <button class="nav-btn primary" onclick="openCartDrawer()">🛒 Cart <span class="badge" data-cart-badge>0</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="breadcrumb" id="breadcrumb"></div>
+    <div id="productDetailRoot"></div>
+
+    <section class="panel" style="margin-top:2rem;">
+      <h2>💬 Customer Reviews</h2>
+      <div id="reviewsList" style="margin-bottom:1.25rem;"></div>
+      <form id="reviewForm" class="form-grid" onsubmit="submitReview(event)">
+        <div class="form-group">
+          <label>Your Name</label>
+          <input type="text" id="revName" required placeholder="e.g. Aditya G.">
+        </div>
+        <div class="form-group">
+          <label>Rating</label>
+          <select id="revRating">
+            <option value="5">★★★★★ (5/5)</option>
+            <option value="4">★★★★☆ (4/5)</option>
+            <option value="3">★★★☆☆ (3/5)</option>
+          </select>
+        </div>
+        <div class="form-group full">
+          <label>Review</label>
+          <textarea id="revText" rows="2" required placeholder="Share freshness, packaging & taste feedback..."></textarea>
+        </div>
+        <div class="form-group full">
+          <button type="submit" class="btn btn-primary" style="width:max-content;">Post Review</button>
+        </div>
+      </form>
+    </section>
+
+    <section style="margin-top:2.25rem;">
+      <h2 style="margin-bottom:1rem;">Similar Fresh Picks</h2>
+      <div class="product-grid" id="relatedGrid"></div>
+    </section>
+  </main>
+
+  <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeCartDrawer()"></div>
+  <aside class="cart-drawer" id="cartDrawer">
+    <div class="drawer-header">
+      <h3>🛒 Your Grocery Basket</h3>
+      <button class="btn btn-secondary" style="padding:0.35rem 0.7rem;" onclick="closeCartDrawer()">✕</button>
+    </div>
+    <div class="drawer-body" id="cartDrawerBody"></div>
+    <div class="drawer-footer" id="cartDrawerFooter"></div>
+  </aside>
+
+  <footer>FreshCart Online Grocery • 100% Freshness Guarantee</footer>
+
+  <script src="app.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const productId = Number(params.get("id")) || 1;
+    const product = PRODUCTS.find(p => p.id === productId) || PRODUCTS[0];
+    let selectedVariant = product.variants[0];
+    let selectedQty = 1;
+
+    document.title = `${product.name} — FreshCart`;
+
+    function renderDetail() {
+      document.getElementById("breadcrumb").innerHTML = `
+        <a href="index.html">Home</a> <span>›</span>
+        <span>${product.category}</span> <span>›</span>
+        <strong style="color:var(--text)">${product.name}</strong>
+      `;
+
+      const discountPct = Math.round(((selectedVariant.mrp - selectedVariant.price) / selectedVariant.mrp) * 100);
+      const isWished = getWishlist().includes(product.id);
+
+      document.getElementById("productDetailRoot").innerHTML = `
+        <div class="detail-card">
+          <div class="detail-img-box">
+            <img src="${product.img}" alt="${product.name}" onerror="this.src='${FALLBACK_SVG}'">
+            ${discountPct > 0 ? `<span class="discount-tag" style="font-size:0.85rem; padding:0.35rem 0.75rem;">${discountPct}% OFF</span>` : ""}
+          </div>
+          <div>
+            <span class="product-cat">${product.category}</span>
+            <h1 style="font-size:1.85rem; font-weight:800; margin:0.25rem 0 0.5rem;">${product.name}</h1>
+            <div class="product-rating" style="font-size:0.95rem;">
+              ★ ${product.rating} <span style="color:var(--muted); font-weight:500;">(${product.reviewsCount} verified ratings)</span>
+              <span style="margin-left:0.75rem; color:var(--primary);">● In Stock</span>
+            </div>
+            <p style="color:var(--muted); margin:0.75rem 0 1.25rem;">${product.desc}</p>
+
+            <div class="price-group" style="margin-bottom:0.5rem;">
+              <span class="price-now" style="font-size:1.75rem;">₹${selectedVariant.price}</span>
+              <span class="price-old" style="font-size:1rem;">₹${selectedVariant.mrp}</span>
+              <span style="font-size:0.82rem; color:var(--primary); font-weight:700;">Inclusive of all taxes</span>
+            </div>
+
+            <div style="font-size:0.85rem; font-weight:700; margin-top:1rem;">Select Pack Size:</div>
+            <div class="variant-group">
+              ${product.variants.map(v => `
+                <button class="variant-btn ${v.label === selectedVariant.label ? 'active' : ''}" onclick="chooseVariant('${v.label.replace(/'/g, "\\'")}')">
+                  ${v.label} — ₹${v.price}
+                </button>
+              `).join("")}
+            </div>
+
+            <div style="display:flex; align-items:center; gap:0.85rem; flex-wrap:wrap; margin-bottom:1.25rem;">
+              <div class="qty-stepper" style="padding:0.15rem;">
+                <button onclick="changeDetailQty(-1)">−</button>
+                <span style="min-width:28px; text-align:center;">${selectedQty}</span>
+                <button onclick="changeDetailQty(1)">+</button>
+              </div>
+              <button class="btn btn-primary" style="flex:1; min-width:150px;" onclick="addDetailToCart()">🛒 Add to Cart — ₹${selectedVariant.price * selectedQty}</button>
+              <button class="btn btn-secondary" onclick="buyNow()">⚡ Buy Now</button>
+              <button class="nav-btn" onclick="toggleDetailWish()">${isWished ? '❤️ Saved' : '🤍 Save'}</button>
+            </div>
+
+            <div class="spec-grid">
+              <div class="spec-box"><small>Farm Origin</small><strong>${product.origin}</strong></div>
+              <div class="spec-box"><small>Shelf Life</small><strong>${product.shelfLife}</strong></div>
+              <div class="spec-box" style="grid-column:1/-1;"><small>Nutrition Highlights</small><strong>${product.nutrition}</strong></div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function chooseVariant(label) {
+      selectedVariant = product.variants.find(v => v.label === label) || product.variants[0];
+      renderDetail();
+    }
+
+    function changeDetailQty(delta) {
+      selectedQty = Math.max(1, selectedQty + delta);
+      renderDetail();
+    }
+
+    function addDetailToCart() {
+      addToCart(product.id, selectedVariant.label, selectedQty);
+      openCartDrawer();
+    }
+
+    function buyNow() {
+      addToCart(product.id, selectedVariant.label, selectedQty);
+      window.location.href = "payment.html";
+    }
+
+    function toggleDetailWish() {
+      toggleWishlist(product.id);
+      renderDetail();
+    }
+
+    function renderReviews() {
+      const all = readStore("fc_reviews", {});
+      const list = all[product.id] || [
+        { name: "Riya Sen", rating: 5, text: "Super fresh quality and delivered in under 15 minutes!" },
+        { name: "Sourav Das", rating: 4, text: "Clean hygienic packaging and great price compared to local market." }
+      ];
+      document.getElementById("reviewsList").innerHTML = list.map(r => `
+        <div style="padding:0.85rem 0; border-bottom:1px solid var(--border);">
+          <div style="display:flex; justify-content:space-between; font-size:0.88rem;">
+            <strong>${r.name}</strong>
+            <span style="color:#b45309;">${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</span>
+          </div>
+          <p style="font-size:0.88rem; color:var(--muted); margin-top:0.25rem;">${r.text}</p>
+        </div>
+      `).join("");
+    }
+
+    function submitReview(e) {
+      e.preventDefault();
+      const all = readStore("fc_reviews", {});
+      const existing = all[product.id] || [
+        { name: "Riya Sen", rating: 5, text: "Super fresh quality and delivered in under 15 minutes!" },
+        { name: "Sourav Das", rating: 4, text: "Clean hygienic packaging and great price compared to local market." }
+      ];
+      existing.unshift({
+        name: document.getElementById("revName").value.trim(),
+        rating: Number(document.getElementById("revRating").value),
+        text: document.getElementById("revText").value.trim()
+      });
+      all[product.id] = existing;
+      writeStore("fc_reviews", all);
+      e.target.reset();
+      showToast("Thank you for your review!");
+      renderReviews();
+    }
+
+    function renderRelated() {
+      const related = PRODUCTS.filter(p => p.id !== product.id && p.category === product.category).slice(0, 4);
+      const list = related.length ? related : PRODUCTS.filter(p => p.id !== product.id).slice(0, 4);
+      document.getElementById("relatedGrid").innerHTML = list.map(p => `
+        <article class="product-card">
+          <div class="product-img-wrap" onclick="openProductPage(${p.id})">
+            <img src="${p.img}" alt="${p.name}" onerror="this.src='${FALLBACK_SVG}'">
+          </div>
+          <div class="product-body">
+            <span class="product-cat">${p.category}</span>
+            <h3 class="product-title" onclick="openProductPage(${p.id})">${p.name}</h3>
+            <div class="product-unit">${p.unit}</div>
+            <div class="product-footer">
+              <span class="price-now">₹${p.price}</span>
+              <button class="add-btn" onclick="openProductPage(${p.id})">View →</button>
+            </div>
+          </div>
+        </article>
+      `).join("");
+    }
+
+    renderDetail();
+    renderReviews();
+    renderRelated();
+  </script>
+</body>
+</html>

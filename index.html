@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FreshCart — Online Grocery Store</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-container">
+      <a href="index.html" class="brand">
+        <span class="brand-icon">🥬</span>
+        <span>FreshCart</span>
+      </a>
+      <div class="delivery-pill">⚡ Delivery in 15 mins • Durgapur</div>
+      <div class="search-bar">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="searchInput" placeholder="Search apples, milk, rice, bread...">
+      </div>
+      <div class="nav-actions">
+        <button class="nav-btn" id="wishlistFilterBtn" onclick="toggleWishlistView()">❤️ Wishlist</button>
+        <a href="orders.html" class="nav-btn">📦 Orders <span class="badge" data-orders-badge>0</span></a>
+        <button class="nav-btn primary" onclick="openCartDrawer()">🛒 Cart <span class="badge" data-cart-badge>0</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <span class="hero-tag">🌿 100% Farm Fresh • Use code FRESH20 for 20% off</span>
+        <h1>Fresh Groceries Delivered to Your Door in 15 Minutes</h1>
+        <p>Handpicked fruits, crisp vegetables, farm dairy, and daily pantry staples at honest prices with free delivery above ₹299.</p>
+        <div class="hero-actions">
+          <a href="#catalog" class="btn btn-white">Shop Fresh Now ↓</a>
+          <a href="orders.html" class="btn btn-outline-white">Track My Orders</a>
+        </div>
+      </div>
+      <div class="hero-image-grid">
+        <img src="images/prod_1.jpg" alt="Fresh Apples">
+        <img src="images/prod_16.jpg" alt="Fresh Vegetables">
+        <img src="images/prod_10.jpg" alt="Artisan Bread">
+        <img src="images/prod_14.jpg" alt="Orange Juice">
+      </div>
+    </section>
+
+    <section id="catalog">
+      <div class="toolbar">
+        <div class="category-pills" id="categoryPills"></div>
+        <select class="sort-select" id="sortSelect" onchange="renderProducts()">
+          <option value="featured">Sort: Featured</option>
+          <option value="price-asc">Price: Low to High</option>
+          <option value="price-desc">Price: High to Low</option>
+          <option value="rating">Top Rated</option>
+        </select>
+      </div>
+      <div class="product-grid" id="productGrid"></div>
+    </section>
+  </main>
+
+  <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeCartDrawer()"></div>
+  <aside class="cart-drawer" id="cartDrawer">
+    <div class="drawer-header">
+      <h3>🛒 Your Grocery Basket</h3>
+      <button class="btn btn-secondary" style="padding:0.35rem 0.7rem;" onclick="closeCartDrawer()">✕</button>
+    </div>
+    <div class="drawer-body" id="cartDrawerBody"></div>
+    <div class="drawer-footer" id="cartDrawerFooter"></div>
+  </aside>
+
+  <footer>
+    FreshCart Online Grocery • Fresh produce, instant checkout & live order tracking.
+  </footer>
+
+  <script src="app.js"></script>
+  <script>
+    const CATEGORIES = ["All", "Fruits", "Vegetables", "Dairy & Eggs", "Bakery", "Pantry", "Beverages"];
+    let activeCategory = "All";
+    let showWishlistOnly = false;
+
+    function renderCategories() {
+      const wrap = document.getElementById("categoryPills");
+      wrap.innerHTML = CATEGORIES.map(cat => `
+        <button class="pill ${cat === activeCategory ? 'active' : ''}" onclick="selectCategory('${cat}')">${cat}</button>
+      `).join("");
+    }
+
+    function selectCategory(cat) {
+      activeCategory = cat;
+      showWishlistOnly = false;
+      document.getElementById("wishlistFilterBtn").classList.remove("primary");
+      renderCategories();
+      renderProducts();
+    }
+
+    function toggleWishlistView() {
+      showWishlistOnly = !showWishlistOnly;
+      const btn = document.getElementById("wishlistFilterBtn");
+      btn.classList.toggle("primary", showWishlistOnly);
+      renderProducts();
+    }
+
+    function renderProducts() {
+      const grid = document.getElementById("productGrid");
+      const query = document.getElementById("searchInput").value.trim().toLowerCase();
+      const sort = document.getElementById("sortSelect").value;
+      const cart = getCart();
+      const wishlist = getWishlist();
+
+      let list = PRODUCTS.filter(p => {
+        const matchCat = activeCategory === "All" || p.category === activeCategory;
+        const matchQuery = !query || p.name.toLowerCase().includes(query) || p.category.toLowerCase().includes(query);
+        const matchWish = !showWishlistOnly || wishlist.includes(p.id);
+        return matchCat && matchQuery && matchWish;
+      });
+
+      if (sort === "price-asc") list.sort((a, b) => a.price - b.price);
+      else if (sort === "price-desc") list.sort((a, b) => b.price - a.price);
+      else if (sort === "rating") list.sort((a, b) => b.rating - a.rating);
+
+      if (list.length === 0) {
+        grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:3rem; background:var(--surface); border-radius:16px; border:1px solid var(--border);">
+          <h3>No matching groceries found</h3>
+          <p style="color:var(--muted); margin-top:0.4rem;">Try clearing your search or switching categories.</p>
+        </div>`;
+        return;
+      }
+
+      grid.innerHTML = list.map(p => {
+        const defaultVar = p.variants[0].label;
+        const inCart = cart.find(c => c.id === p.id && c.variant === defaultVar);
+        const discountPct = Math.round(((p.mrp - p.price) / p.mrp) * 100);
+        const isWished = wishlist.includes(p.id);
+
+        return `
+          <article class="product-card">
+            <div class="product-img-wrap" onclick="openProductPage(${p.id})">
+              <img src="${p.img}" alt="${p.name}" onerror="this.src='${FALLBACK_SVG}'">
+              ${discountPct > 0 ? `<span class="discount-tag">${discountPct}% OFF</span>` : ""}
+              <button class="wishlist-btn ${isWished ? 'active' : ''}" onclick="event.stopPropagation(); handleWishlist(${p.id})" title="Save to Wishlist">
+                ${isWished ? '❤️' : '🤍'}
+              </button>
+            </div>
+            <div class="product-body">
+              <span class="product-cat">${p.category}</span>
+              <h3 class="product-title" onclick="openProductPage(${p.id})">${p.name}</h3>
+              <div class="product-unit">${p.unit}</div>
+              <div class="product-rating">★ ${p.rating} <span style="color:var(--muted); font-weight:500;">(${p.reviewsCount})</span></div>
+              <div class="product-footer">
+                <div class="price-group">
+                  <span class="price-now">₹${p.price}</span>
+                  <span class="price-old">₹${p.mrp}</span>
+                </div>
+                ${inCart ? `
+                  <div class="qty-stepper">
+                    <button onclick="handleCardQty(${p.id}, '${defaultVar.replace(/'/g, "\\'")}', -1)">−</button>
+                    <span>${inCart.qty}</span>
+                    <button onclick="handleCardQty(${p.id}, '${defaultVar.replace(/'/g, "\\'")}', 1)">+</button>
+                  </div>
+                ` : `
+                  <button class="add-btn" onclick="handleCardAdd(${p.id})">+ Add</button>
+                `}
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function handleWishlist(id) {
+      toggleWishlist(id);
+      renderProducts();
+    }
+
+    function handleCardAdd(id) {
+      const p = PRODUCTS.find(x => x.id === id);
+      addToCart(id, p.variants[0].label, 1);
+      renderProducts();
+    }
+
+    function handleCardQty(id, variant, delta) {
+      updateCartQty(id, variant, delta);
+      renderProducts();
+    }
+
+    document.getElementById("searchInput").addEventListener("input", renderProducts);
+    renderCategories();
+    renderProducts();
+  </script>
+</body>
+</html>

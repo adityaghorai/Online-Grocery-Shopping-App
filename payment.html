@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Secure Checkout & Payment Gateway — FreshCart</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-container">
+      <a href="index.html" class="brand">
+        <span class="brand-icon">🥬</span>
+        <span>FreshCart</span>
+      </a>
+      <div class="delivery-pill">🔒 256-Bit Simulated Payment Gateway</div>
+      <div class="nav-actions">
+        <a href="index.html" class="nav-btn">← Back to Store</a>
+        <a href="orders.html" class="nav-btn">📦 Orders <span class="badge" data-orders-badge>0</span></a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <h1 style="font-size:1.65rem; font-weight:800; margin-bottom:1.25rem;">Checkout & Payment Gateway</h1>
+    <div id="checkoutContainer"></div>
+  </main>
+
+  <!-- OTP Verification Modal -->
+  <div class="modal-overlay" id="otpModal">
+    <div class="modal-box" style="text-align:center;">
+      <div style="font-size:2.5rem; margin-bottom:0.5rem;">🔐</div>
+      <h2 style="margin-bottom:0.4rem;">Bank OTP Verification</h2>
+      <p style="font-size:0.88rem; color:var(--muted); margin-bottom:1rem;">
+        Enter the 4-digit demo OTP to authorize <strong id="otpAmountText"></strong>.<br>
+        <span style="color:var(--primary); font-weight:700;">Demo OTP: 1234</span>
+      </p>
+      <input type="text" id="otpInput" maxlength="4" placeholder="Enter 1234" style="width:160px; text-align:center; font-size:1.4rem; letter-spacing:0.35em; padding:0.6rem; border:2px solid var(--border); border-radius:10px; margin-bottom:1rem;">
+      <div id="otpError" style="color:var(--danger); font-size:0.82rem; margin-bottom:0.8rem; display:none;">Invalid OTP. Please enter 1234.</div>
+      <div style="display:flex; gap:0.75rem; justify-content:center;">
+        <button class="btn btn-secondary" onclick="closeOtpModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="confirmOtpPayment()">Verify & Pay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Processing Modal -->
+  <div class="modal-overlay" id="processingModal">
+    <div class="modal-box" style="text-align:center; padding:2.5rem;">
+      <div style="font-size:2.8rem; margin-bottom:0.75rem;">⏳</div>
+      <h3 id="procTitle">Connecting to Payment Gateway...</h3>
+      <p style="font-size:0.88rem; color:var(--muted); margin-top:0.4rem;">Please do not refresh or close this tab.</p>
+    </div>
+  </div>
+
+  <footer>FreshCart Secure Checkout • Simulated Payment Gateway for Demo</footer>
+
+  <script src="app.js"></script>
+  <script>
+    let paymentMethod = "UPI";
+    let pendingOrderPayload = null;
+
+    function renderCheckout() {
+      const root = document.getElementById("checkoutContainer");
+      const cart = getCart();
+      if (cart.length === 0) {
+        root.innerHTML = `
+          <div class="panel" style="text-align:center; padding:3rem;">
+            <div style="font-size:3rem;">🛒</div>
+            <h2 style="justify-content:center; margin-top:0.5rem;">Your basket is empty</h2>
+            <p style="color:var(--muted); margin-bottom:1.25rem;">Add groceries before proceeding to payment.</p>
+            <a href="index.html" class="btn btn-primary">Browse Groceries</a>
+          </div>
+        `;
+        return;
+      }
+
+      const savedAddr = readStore("fc_address", {
+        name: "", phone: "", street: "", city: "Durgapur", pin: "713216", slot: "Express (15-20 mins)"
+      });
+      const t = getCartTotals();
+
+      root.innerHTML = `
+        <div class="checkout-grid">
+          <div>
+            <section class="panel">
+              <h2>📍 1. Delivery Address & Slot</h2>
+              <form id="addressForm" class="form-grid">
+                <div class="form-group">
+                  <label>Full Name</label>
+                  <input type="text" id="addrName" required value="${savedAddr.name}" placeholder="e.g. Aditya Ghorai">
+                </div>
+                <div class="form-group">
+                  <label>Mobile Number</label>
+                  <input type="tel" id="addrPhone" required value="${savedAddr.phone}" placeholder="10-digit mobile">
+                </div>
+                <div class="form-group full">
+                  <label>Flat / House No., Street & Landmark</label>
+                  <input type="text" id="addrStreet" required value="${savedAddr.street}" placeholder="e.g. Benachity Main Road, Near City Centre">
+                </div>
+                <div class="form-group">
+                  <label>City</label>
+                  <input type="text" id="addrCity" required value="${savedAddr.city}">
+                </div>
+                <div class="form-group">
+                  <label>PIN Code</label>
+                  <input type="text" id="addrPin" required value="${savedAddr.pin}">
+                </div>
+                <div class="form-group full">
+                  <label>Delivery Time Slot</label>
+                  <select id="addrSlot">
+                    <option ${savedAddr.slot.includes("Express") ? "selected" : ""}>Express (15-20 mins)</option>
+                    <option ${savedAddr.slot.includes("Morning") ? "selected" : ""}>Tomorrow Morning (7 AM - 9 AM)</option>
+                    <option ${savedAddr.slot.includes("Evening") ? "selected" : ""}>Today Evening (5 PM - 8 PM)</option>
+                  </select>
+                </div>
+              </form>
+            </section>
+
+            <section class="panel">
+              <h2>💳 2. Select Payment Method</h2>
+              <div class="payment-tabs">
+                <button class="pay-tab ${paymentMethod === 'UPI' ? 'active' : ''}" onclick="setPayMethod('UPI')">📱 UPI / QR</button>
+                <button class="pay-tab ${paymentMethod === 'CARD' ? 'active' : ''}" onclick="setPayMethod('CARD')">💳 Card</button>
+                <button class="pay-tab ${paymentMethod === 'NETBANKING' ? 'active' : ''}" onclick="setPayMethod('NETBANKING')">🏦 NetBanking</button>
+                <button class="pay-tab ${paymentMethod === 'COD' ? 'active' : ''}" onclick="setPayMethod('COD')">💵 Cash on Delivery</button>
+              </div>
+              <div id="payFields"></div>
+            </section>
+          </div>
+
+          <aside class="panel" style="position:sticky; top:90px;">
+            <h2>🧾 Order Summary (${t.count} items)</h2>
+            <div style="max-height:240px; overflow-y:auto; margin-bottom:1rem;">
+              ${cart.map(item => `
+                <div style="display:flex; justify-content:space-between; font-size:0.88rem; padding:0.45rem 0; border-bottom:1px solid var(--border);">
+                  <span>${item.name} (${item.variant}) × ${item.qty}</span>
+                  <strong>₹${item.price * item.qty}</strong>
+                </div>
+              `).join("")}
+            </div>
+            <div class="summary-line"><span>Item Subtotal</span><span>₹${t.subtotal}</span></div>
+            ${t.discount > 0 ? `<div class="summary-line" style="color:var(--primary)"><span>Promo Discount (${t.promo})</span><span>−₹${t.discount}</span></div>` : ""}
+            <div class="summary-line"><span>Delivery Fee</span><span>${t.delivery === 0 ? "FREE" : "₹" + t.delivery}</span></div>
+            <div class="summary-total"><span>Total Payable</span><span>₹${t.total}</span></div>
+            <button class="btn btn-primary" style="width:100%; font-size:1rem; padding:0.85rem;" onclick="initiatePayment()">
+              ${paymentMethod === 'COD' ? 'Place COD Order' : `Pay ₹${t.total} Securely →`}
+            </button>
+            <p style="font-size:0.75rem; color:var(--muted); text-align:center; margin-top:0.7rem;">
+              🛡️ Simulated Gateway — No real money is charged.
+            </p>
+          </aside>
+        </div>
+      `;
+      renderPayFields();
+    }
+
+    function setPayMethod(method) {
+      paymentMethod = method;
+      renderCheckout();
+    }
+
+    function renderPayFields() {
+      const box = document.getElementById("payFields");
+      if (!box) return;
+      if (paymentMethod === "UPI") {
+        box.innerHTML = `
+          <div class="form-group">
+            <label>Enter UPI ID (GPay / PhonePe / Paytm)</label>
+            <input type="text" id="upiId" value="aditya@okicici" placeholder="username@upi">
+          </div>
+          <p style="font-size:0.8rem; color:var(--muted); margin-top:0.6rem;">Instant UPI verification with demo OTP 1234.</p>
+        `;
+      } else if (paymentMethod === "CARD") {
+        box.innerHTML = `
+          <div class="card-preview">
+            <div style="font-size:0.75rem; opacity:0.75; margin-bottom:0.8rem;">FRESHCART SECURE CARD</div>
+            <div id="cardNumPreview" style="font-size:1.15rem; letter-spacing:0.15em; margin-bottom:0.8rem;">4532 •••• •••• 8821</div>
+            <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
+              <span id="cardNamePreview">CARDHOLDER</span>
+              <span id="cardExpPreview">12/29</span>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group full">
+              <label>Card Number</label>
+              <input type="text" id="cardNum" maxlength="19" value="4532 7100 2290 8821" oninput="updateCardPreview()">
+            </div>
+            <div class="form-group">
+              <label>Expiry (MM/YY)</label>
+              <input type="text" id="cardExp" maxlength="5" value="12/29" oninput="updateCardPreview()">
+            </div>
+            <div class="form-group">
+              <label>CVV</label>
+              <input type="password" id="cardCvv" maxlength="3" value="456">
+            </div>
+          </div>
+        `;
+      } else if (paymentMethod === "NETBANKING") {
+        box.innerHTML = `
+          <div class="form-group">
+            <label>Choose Your Bank</label>
+            <select id="bankSelect">
+              <option>State Bank of India (SBI)</option>
+              <option>HDFC Bank</option>
+              <option>ICICI Bank</option>
+              <option>Axis Bank</option>
+            </select>
+          </div>
+        `;
+      } else {
+        box.innerHTML = `
+          <div style="background:#f0fdf4; border:1px solid #bbf7d0; padding:1rem; border-radius:10px; font-size:0.9rem; color:#166534;">
+            💵 Pay via Cash or UPI QR to our delivery partner at your doorstep.
+          </div>
+        `;
+      }
+    }
+
+    function updateCardPreview() {
+      const num = document.getElementById("cardNum")?.value || "•••• •••• •••• ••••";
+      const exp = document.getElementById("cardExp")?.value || "MM/YY";
+      const pNum = document.getElementById("cardNumPreview");
+      const pExp = document.getElementById("cardExpPreview");
+      if (pNum) pNum.textContent = num;
+      if (pExp) pExp.textContent = exp;
+    }
+
+    function initiatePayment() {
+      const name = document.getElementById("addrName").value.trim();
+      const phone = document.getElementById("addrPhone").value.trim();
+      const street = document.getElementById("addrStreet").value.trim();
+      const city = document.getElementById("addrCity").value.trim();
+      const pin = document.getElementById("addrPin").value.trim();
+      const slot = document.getElementById("addrSlot").value;
+
+      if (!name || !phone || !street || !city || !pin) {
+        showToast("Please fill all delivery address fields");
+        return;
+      }
+
+      const address = { name, phone, street, city, pin, slot };
+      writeStore("fc_address", address);
+
+      const totals = getCartTotals();
+      pendingOrderPayload = {
+        orderId: "FC-" + Math.floor(100000 + Math.random() * 900000),
+        date: new Date().toLocaleString(),
+        items: getCart(),
+        totals,
+        address,
+        paymentMethod,
+        paymentStatus: paymentMethod === "COD" ? "Pay on Delivery" : "Paid",
+        stepIndex: 0,
+        cancelled: false
+      };
+
+      if (paymentMethod === "COD") {
+        finalizeOrder();
+      } else {
+        document.getElementById("otpAmountText").textContent = `₹${totals.total}`;
+        document.getElementById("otpInput").value = "";
+        document.getElementById("otpError").style.display = "none";
+        document.getElementById("otpModal").classList.add("open");
+      }
+    }
+
+    function closeOtpModal() {
+      document.getElementById("otpModal").classList.remove("open");
+    }
+
+    function confirmOtpPayment() {
+      const otp = document.getElementById("otpInput").value.trim();
+      if (otp !== "1234") {
+        document.getElementById("otpError").style.display = "block";
+        return;
+      }
+      closeOtpModal();
+      finalizeOrder();
+    }
+
+    function finalizeOrder() {
+      const modal = document.getElementById("processingModal");
+      modal.classList.add("open");
+      setTimeout(() => {
+        const orders = getOrders();
+        orders.unshift(pendingOrderPayload);
+        saveOrders(orders);
+        saveCart([]);
+        setPromo("");
+        modal.classList.remove("open");
+        window.location.href = `orders.html?new=${pendingOrderPayload.orderId}`;
+      }, 1100);
+    }
+
+    renderCheckout();
+  </script>
+</body>
+</html>

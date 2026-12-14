@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Orders & Live Tracking — FreshCart</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-container">
+      <a href="index.html" class="brand">
+        <span class="brand-icon">🥬</span>
+        <span>FreshCart</span>
+      </a>
+      <div class="delivery-pill">📦 Live Order Tracking</div>
+      <div class="nav-actions">
+        <a href="index.html" class="nav-btn">← Continue Shopping</a>
+        <button class="nav-btn primary" onclick="openCartDrawer()">🛒 Cart <span class="badge" data-cart-badge>0</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="newOrderBanner"></div>
+    <h1 style="font-size:1.65rem; font-weight:800; margin-bottom:1.25rem;">Your Orders</h1>
+    <div id="ordersRoot"></div>
+  </main>
+
+  <!-- Invoice Modal -->
+  <div class="modal-overlay" id="invoiceModal">
+    <div class="modal-box" id="invoiceBox"></div>
+  </div>
+
+  <!-- Cancel Confirmation Modal -->
+  <div class="modal-overlay" id="cancelModal">
+    <div class="modal-box">
+      <h3 style="margin-bottom:0.5rem;">Cancel this order?</h3>
+      <p style="font-size:0.9rem; color:var(--muted); margin-bottom:1.25rem;">If you paid online, a simulated refund will be initiated immediately.</p>
+      <div style="display:flex; gap:0.75rem; justify-content:flex-end;">
+        <button class="btn btn-secondary" onclick="closeCancelModal()">Keep Order</button>
+        <button class="btn btn-danger" onclick="confirmCancelOrder()">Yes, Cancel Order</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeCartDrawer()"></div>
+  <aside class="cart-drawer" id="cartDrawer">
+    <div class="drawer-header">
+      <h3>🛒 Your Grocery Basket</h3>
+      <button class="btn btn-secondary" style="padding:0.35rem 0.7rem;" onclick="closeCartDrawer()">✕</button>
+    </div>
+    <div class="drawer-body" id="cartDrawerBody"></div>
+    <div class="drawer-footer" id="cartDrawerFooter"></div>
+  </aside>
+
+  <footer>FreshCart Online Grocery • Real-time Delivery Tracking & Order Management</footer>
+
+  <script src="app.js"></script>
+  <script>
+    const STEPS = ["Order Placed", "Packed", "Out for Delivery", "Arriving Soon", "Delivered"];
+    let orderToCancel = null;
+
+    const params = new URLSearchParams(window.location.search);
+    const newId = params.get("new");
+    if (newId) {
+      document.getElementById("newOrderBanner").innerHTML = `
+        <div style="background:#dcfce7; border:1px solid #86efac; color:#14532d; padding:1rem 1.25rem; border-radius:14px; margin-bottom:1.5rem; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
+          <div><strong>🎉 Order Confirmed! (${newId})</strong> — Your fresh groceries are being packed now.</div>
+          <span style="font-size:0.85rem; font-weight:700;">Estimated arrival: 15 mins</span>
+        </div>
+      `;
+    }
+
+    function renderOrders() {
+      const root = document.getElementById("ordersRoot");
+      const orders = getOrders();
+      if (orders.length === 0) {
+        root.innerHTML = `
+          <div class="panel" style="text-align:center; padding:3rem;">
+            <div style="font-size:3rem;">📦</div>
+            <h2 style="justify-content:center; margin-top:0.5rem;">No orders yet</h2>
+            <p style="color:var(--muted); margin-bottom:1.25rem;">Once you place an order, you can track delivery and view invoices here.</p>
+            <a href="index.html" class="btn btn-primary">Start Shopping</a>
+          </div>
+        `;
+        return;
+      }
+
+      root.innerHTML = orders.map(o => `
+        <article class="order-card">
+          <div class="order-header">
+            <div>
+              <strong style="font-size:1.05rem;">Order #${o.orderId}</strong>
+              <div style="font-size:0.82rem; color:var(--muted);">${o.date} • ${o.paymentMethod} (${o.paymentStatus})</div>
+            </div>
+            <span class="status-pill ${o.cancelled ? 'status-cancelled' : 'status-active'}">
+              ${o.cancelled ? 'Cancelled' : STEPS[o.stepIndex]}
+            </span>
+          </div>
+
+          ${!o.cancelled ? `
+            <div class="tracker">
+              ${STEPS.map((label, idx) => `
+                <div class="step ${idx <= o.stepIndex ? 'done' : ''}">
+                  <div class="step-dot">${idx <= o.stepIndex ? '✓' : idx + 1}</div>
+                  <div class="step-label">${label}</div>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
+
+          <div style="display:flex; flex-direction:column; gap:0.45rem; margin:0.75rem 0 1rem; font-size:0.9rem;">
+            ${o.items.map(item => `
+              <div style="display:flex; justify-content:space-between;">
+                <span>${item.name} (${item.variant}) × ${item.qty}</span>
+                <strong>₹${item.price * item.qty}</strong>
+              </div>
+            `).join("")}
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; padding-top:0.85rem; border-top:1px dashed var(--border);">
+            <div>
+              <span style="font-size:0.84rem; color:var(--muted);">Deliver to: ${o.address.name}, ${o.address.street}</span>
+              <div style="font-size:1.05rem; font-weight:800;">Total Paid: ₹${o.totals.total}</div>
+            </div>
+            <div style="display:flex; gap:0.55rem; flex-wrap:wrap;">
+              ${!o.cancelled && o.stepIndex < 4 ? `<button class="btn btn-secondary" onclick="advanceOrder('${o.orderId}')">🚚 Advance Delivery Step</button>` : ""}
+              <button class="btn btn-secondary" onclick="viewInvoice('${o.orderId}')">🧾 Invoice</button>
+              <button class="btn btn-primary" onclick="reorder('${o.orderId}')">🔄 Reorder</button>
+              ${!o.cancelled && o.stepIndex < 3 ? `<button class="btn btn-danger" onclick="askCancel('${o.orderId}')">Cancel</button>` : ""}
+            </div>
+          </div>
+        </article>
+      `).join("");
+    }
+
+    function advanceOrder(orderId) {
+      const orders = getOrders();
+      const o = orders.find(x => x.orderId === orderId);
+      if (o && o.stepIndex < 4) {
+        o.stepIndex += 1;
+        saveOrders(orders);
+        showToast(`Order #${orderId}: ${STEPS[o.stepIndex]}`);
+        renderOrders();
+      }
+    }
+
+    function reorder(orderId) {
+      const orders = getOrders();
+      const o = orders.find(x => x.orderId === orderId);
+      if (!o) return;
+      o.items.forEach(item => addToCart(item.id, item.variant, item.qty));
+      openCartDrawer();
+    }
+
+    function askCancel(orderId) {
+      orderToCancel = orderId;
+      document.getElementById("cancelModal").classList.add("open");
+    }
+
+    function closeCancelModal() {
+      orderToCancel = null;
+      document.getElementById("cancelModal").classList.remove("open");
+    }
+
+    function confirmCancelOrder() {
+      if (!orderToCancel) return;
+      const orders = getOrders();
+      const o = orders.find(x => x.orderId === orderToCancel);
+      if (o) {
+        o.cancelled = true;
+        saveOrders(orders);
+        showToast(`Order #${orderToCancel} cancelled`);
+      }
+      closeCancelModal();
+      renderOrders();
+    }
+
+    function viewInvoice(orderId) {
+      const orders = getOrders();
+      const o = orders.find(x => x.orderId === orderId);
+      if (!o) return;
+      document.getElementById("invoiceBox").innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+          <h3>🧾 Tax Invoice #${o.orderId}</h3>
+          <button class="btn btn-secondary" style="padding:0.35rem 0.7rem;" onclick="document.getElementById('invoiceModal').classList.remove('open')">✕</button>
+        </div>
+        <div style="font-size:0.84rem; color:var(--muted); margin-bottom:1rem;">
+          <div><strong>Date:</strong> ${o.date}</div>
+          <div><strong>Customer:</strong> ${o.address.name} (${o.address.phone})</div>
+          <div><strong>Address:</strong> ${o.address.street}, ${o.address.city} - ${o.address.pin}</div>
+          <div><strong>Payment:</strong> ${o.paymentMethod} (${o.paymentStatus})</div>
+        </div>
+        <div style="border-top:1px solid var(--border); border-bottom:1px solid var(--border); padding:0.75rem 0; margin-bottom:0.85rem;">
+          ${o.items.map(i => `
+            <div style="display:flex; justify-content:space-between; font-size:0.88rem; margin-bottom:0.35rem;">
+              <span>${i.name} (${i.variant}) × ${i.qty}</span>
+              <span>₹${i.price * i.qty}</span>
+            </div>
+          `).join("")}
+        </div>
+        <div class="summary-line"><span>Subtotal</span><span>₹${o.totals.subtotal}</span></div>
+        <div class="summary-line"><span>Discount</span><span>−₹${o.totals.discount}</span></div>
+        <div class="summary-line"><span>Delivery</span><span>${o.totals.delivery === 0 ? 'FREE' : '₹' + o.totals.delivery}</span></div>
+        <div class="summary-total"><span>Grand Total</span><span>₹${o.totals.total}</span></div>
+        <button class="btn btn-primary" style="width:100%;" onclick="window.print()">🖨️ Print Invoice</button>
+      `;
+      document.getElementById("invoiceModal").classList.add("open");
+    }
+
+    renderOrders();
+  </script>
+</body>
+</html>
